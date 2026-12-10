@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Invoices">
+<meta name="theme-color" content="#1e40af">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Invoice Journal</title>
+<style>
+  :root { --blue:#1e40af; --bg:#f2f2f7; --card:#fff; --line:#e5e5ea; --muted:#6b7280; --red:#dc2626; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background:var(--bg); color:#111;
+         padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  header { position:sticky; top:0; z-index:5; background:rgba(242,242,247,.94); backdrop-filter:blur(10px);
+           display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  button { font:inherit; border:0; background:none; color:var(--blue); padding:8px 10px; border-radius:10px; cursor:pointer; }
+  button.primary { background:var(--blue); color:#fff; font-weight:600; }
+  button.danger { color:var(--red); }
+  button:disabled { opacity:.4; }
+  main { max-width:760px; margin:0 auto; padding:12px 14px 40px; }
+  .search { width:100%; padding:10px 12px; border-radius:10px; border:0; background:#e3e3e8; font:inherit; margin-bottom:12px; }
+  .card { background:var(--card); border-radius:12px; overflow:hidden; margin-bottom:16px; }
+  .card h3 { margin:0; padding:10px 14px 4px; font-size:13px; text-transform:uppercase; color:var(--muted); font-weight:500; background:var(--bg); }
+  .row { display:flex; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--line); }
+  .row:last-child { border-bottom:0; }
+  .row label { flex:0 0 130px; color:#333; }
+  .row input, .row textarea, .row select { flex:1; min-width:0; border:0; font:inherit; background:none; text-align:right; padding:2px 0; }
+  .row textarea { text-align:left; resize:vertical; min-height:60px; }
+  .row.stack { flex-direction:column; align-items:stretch; }
+  .row.stack label { flex:none; }
+  .inv { cursor:pointer; }
+  .inv .t { font-weight:600; }
+  .inv .d { font-size:13px; color:var(--muted); margin-top:3px; }
+  .inv .sum { margin-left:auto; font-weight:700; white-space:nowrap; }
+  .item { padding:10px 14px; border-bottom:1px solid var(--line); }
+  .item input { font:inherit; border:1px solid var(--line); border-radius:8px; padding:7px 8px; }
+  .item .desc { width:100%; margin-bottom:6px; }
+  .item .nums { display:flex; align-items:center; gap:6px; }
+  .item .nums input { width:80px; text-align:right; }
+  .item .nums .tot { margin-left:auto; font-weight:600; }
+  .total-line { display:flex; justify-content:space-between; padding:10px 14px; border-bottom:1px solid var(--line); }
+  .grand { font-weight:700; font-size:18px; }
+  .empty { text-align:center; color:var(--muted); padding:60px 20px; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; padding:12px 14px; }
+  .actions button { flex:1 1 140px; background:#e8edfb; }
+  .note { font-size:13px; color:var(--muted); padding:8px 14px 12px; }
+  .banner { background:#fff7ed; color:#9a3412; border-radius:10px; padding:10px 12px; margin-bottom:12px; font-size:14px; }
+  .hidden { display:none !important; }
+  #print { display:none; }
+
+  /* ---------- printed invoice ---------- */
+  @media print {
+    @page { size: letter; margin: 0.6in; }
+    body { background:#fff; padding:0; }
+    header, main, .banner { display:none !important; }
+    #print { display:block; font:11pt Helvetica, Arial, sans-serif; color:#000; }
+    #print .top { display:flex; justify-content:space-between; align-items:flex-start; }
+    #print h1 { font-size:28pt; margin:0; letter-spacing:1px; }
+    #print .biz { white-space:pre-line; }
+    #print .meta { text-align:right; }
+    #print .billto { margin:22px 0 10px; white-space:pre-line; }
+    #print table { width:100%; border-collapse:collapse; margin-top:14px; }
+    #print th { text-align:left; border-bottom:1.5pt solid #000; padding:5px 4px; font-size:10pt; }
+    #print td { border-bottom:0.5pt solid #bbb; padding:5px 4px; }
+    #print .r { text-align:right; }
+    #print .totals { margin-left:auto; width:280px; margin-top:18px; }
+    #print .totals div { display:flex; justify-content:space-between; padding:3px 0; }
+    #print .totals .g { font-weight:bold; font-size:13pt; border-top:1.5pt solid #000; margin-top:4px; padding-top:6px; }
+    #print .bank { margin-top:28px; white-space:pre-line; }
+    #print tr { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= LIST ================= -->
+<section id="listView">
+  <header>
+    <button onclick="openSettings()" title="Settings &amp; backup">⚙︎</button>
+    <h1>Invoice Journal</h1>
+    <button class="primary" onclick="newInvoice()">+ New</button>
+  </header>
+  <main>
+    <div id="backupBanner" class="banner hidden"></div>
+    <input id="search" class="search" type="search" placeholder="Search client or number" oninput="renderList()">
+    <div id="list" class="card"></div>
+    <div id="empty" class="empty hidden">No invoices<br><small>Tap “+ New” to create your first invoice.</small></div>
+  </main>
+</section>
+
+<!-- ================= EDITOR ================= -->
+<section id="editView" class="hidden">
+  <header>
+    <button onclick="closeEditor()">Cancel</button>
+    <h1 id="editTitle" style="text-align:center">New Invoice</h1>
+    <button id="saveBtn" class="primary" onclick="saveInvoice()">Save</button>
+  </header>
+  <main>
+    <div class="card">
+      <h3>Invoice</h3>
+      <div class="row"><label>Invoice Number</label><input id="f_number"></div>
+      <div class="row"><label>Date</label><input id="f_date" type="date"></div>
+      <div class="row"><label>Client</label><input id="f_client" placeholder="required" oninput="updateSaveBtn()"></div>
+      <div class="row stack"><label>Client Address</label><textarea id="f_address"></textarea></div>
+      <div class="row"><label>Payment Type</label><input id="f_payment"></div>
+    </div>
+
+    <div class="card"><h3>Labor</h3><div id="items_Labor"></div>
+      <div class="actions" style="padding-top:6px"><button onclick="addItem('Labor')">+ New Labor</button></div></div>
+    <div class="card"><h3>Parts</h3><div id="items_Parts"></div>
+      <div class="actions" style="padding-top:6px"><button onclick="addItem('Parts')">+ New Part</button></div></div>
+
+    <div class="card">
+      <h3>Totals</h3>
+      <div class="total-line"><span>Labor</span><span id="t_labor"></span></div>
+      <div class="total-line"><span>Parts</span><span id="t_parts"></span></div>
+      <div class="row"><label>Tax % (on Parts)</label><input id="f_tax" inputmode="decimal" oninput="readForm();updateTotals()"></div>
+      <div class="total-line"><span>Tax</span><span id="t_tax"></span></div>
+      <div class="total-line grand"><span>Grand Total</span><span id="t_total"></span></div>
+    </div>
+
+    <div class="card">
+      <h3>Bank Details</h3>
+      <div class="row stack"><textarea id="f_bank" placeholder="Bank information"></textarea></div>
+    </div>
+
+    <div class="card">
+      <h3>PDF &amp; Print</h3>
+      <div class="actions">
+        <button onclick="sharePDF()">Share / Save PDF</button>
+        <button onclick="printInvoice()">Print</button>
+      </div>
+      <div class="note">“Share / Save PDF” opens the share sheet: Print, Save to Files (iCloud Drive), AirDrop to iMac, Mail.</div>
+    </div>
+
+    <div class="actions" id="deleteRow"><button class="danger" style="background:#fdecec" onclick="deleteInvoice()">Delete Invoice</button></div>
+  </main>
+</section>
+
+<!-- ================= SETTINGS ================= -->
+<section id="settingsView" class="hidden">
+  <header>
+    <button onclick="closeSettings()">‹ Back</button>
+    <h1 style="text-align:center">Settings</h1>
+    <button class="primary" onclick="saveSettings()">Save</button>
+  </header>
+  <main>
+    <div class="card">
+      <h3>Your business (top of the PDF)</h3>
+      <div class="row stack"><textarea id="s_business" placeholder="Company name&#10;Address&#10;Phone / email"></textarea></div>
+    </div>
+    <div class="card">
+      <h3>Defaults for new invoices</h3>
+      <div class="row"><label>Payment Type</label><input id="s_payment"></div>
+      <div class="row"><label>Tax % (on Parts)</label><input id="s_tax" inputmode="decimal"></div>
+      <div class="row stack"><label>Bank Details</label><textarea id="s_bank"></textarea></div>
+    </div>
+    <div class="card">
+      <h3>Backup &amp; export</h3>
+      <div class="actions">
+        <button onclick="exportBackup()">Save backup</button>
+        <button onclick="document.getElementById('importFile').click()">Restore backup</button>
+        <button onclick="exportCSV()">Export CSV (Numbers/Excel)</button>
+      </div>
+      <input id="importFile" type="file" accept=".json,application/json" class="hidden" onchange="importBackup(this.files[0])">
+      <div class="note" id="backupInfo"></div>
+      <div class="note">Invoices are stored inside this browser on this device only. Save a backup to iCloud Drive regularly. To move invoices to another device (iMac ↔ iPhone): Save backup here → Restore backup there.</div>
+    </div>
+  </main>
+</section>
+
+<div id="print"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script>
+/* ================= storage (IndexedDB) ================= */
+const DB_NAME = "invoice_journal";
+let db;
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore("invoices", { keyPath: "id", autoIncrement: true });
+      d.createObjectStore("settings");
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function tx(store, mode, fn) {
+  return new Promise((res, rej) => {
+    const t = db.transaction(store, mode), s = t.objectStore(store);
+    const out = fn(s);
+    t.oncomplete = () => res(out && out.result !== undefined ? out.result : undefined);
+    t.onerror = () => rej(t.error);
+  });
+}
+const getAll = () => tx("invoices", "readonly", s => s.getAll());
+const putInvoice = inv => tx("invoices", "readwrite", s => s.put(inv));
+const delInvoice = id => tx("invoices", "readwrite", s => s.delete(id));
+const getSetting = k => tx("settings", "readonly", s => s.get(k));
+const setSetting = (k, v) => tx("settings", "readwrite", s => s.put(v, k));
+
+/* ================= helpers ================= */
+const $ = id => document.getElementById(id);
+const money = n => (n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return isFinite(n) ? n : 0; };
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtDate = s => { if (!s) return ""; const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); };
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function calc(inv) {
+  const sum = k => inv.items.filter(i => i.kind === k).reduce((a, i) => a + num(i.quantity) * num(i.price), 0);
+  const labor = sum("Labor"), parts = sum("Parts"), tax = parts * num(inv.taxRate) / 100;
+  return { labor, parts, tax, total: labor + parts + tax };
+}
+function show(view) { for (const v of ["listView", "editView", "settingsView"]) $(v).classList.toggle("hidden", v !== view); window.scrollTo(0, 0); }
+
+let invoices = [], settings = {}, current = null;
+
+/* ================= list ================= */
+async function load() { invoices = (await getAll()).sort((a, b) => b.id - a.id); renderList(); }
+function renderList() {
+  const q = $("search").value.trim().toLowerCase();
+  const vis = invoices.filter(i => !q || i.client.toLowerCase().includes(q) || i.number.toLowerCase().includes(q));
+  $("list").innerHTML = vis.map(i => `
+    <div class="row inv" onclick="editInvoice(${i.id})">
+      <div><div class="t">#${esc(i.number)}&nbsp; ${esc(i.client)}</div><div class="d">${fmtDate(i.date)}</div></div>
+      <div class="sum">${money(calc(i).total)}</div>
+    </div>`).join("");
+  $("list").classList.toggle("hidden", !vis.length);
+  $("empty").classList.toggle("hidden", !!invoices.length);
+  checkBackupAge();
+}
+function nextNumber() {
+  const max = invoices.reduce((m, i) => Math.max(m, parseInt(i.number, 10) || 0, i.id || 0), 0);
+  return String(max + 1).padStart(5, "0");
+}
+
+/* ================= editor ================= */
+function newInvoice() {
+  current = { number: nextNumber(), date: today(), client: "", address: "", payment: settings.payment || "Check",
+              bank: settings.bank || "", taxRate: num(settings.taxRate), items: [] };
+  openEditor();
+}
+function editInvoice(id) { current = structuredClone(invoices.find(i => i.id === id)); openEditor(); }
+function openEditor() {
+  $("editTitle").textContent = current.id ? "Edit Invoice" : "New Invoice";
+  $("f_number").value = current.number; $("f_date").value = current.date; $("f_client").value = current.client;
+  $("f_address").value = current.address; $("f_payment").value = current.payment; $("f_bank").value = current.bank;
+  $("f_tax").value = current.taxRate || "";
+  $("deleteRow").classList.toggle("hidden", !current.id);
+  renderItems(); updateSaveBtn(); show("editView");
+}
+function readForm() {
+  Object.assign(current, { number: $("f_number").value.trim(), date: $("f_date").value, client: $("f_client").value,
+    address: $("f_address").value, payment: $("f_payment").value, bank: $("f_bank").value, taxRate: num($("f_tax").value) });
+}
+function renderItems() {
+  for (const kind of ["Labor", "Parts"]) {
+    $("items_" + kind).innerHTML = current.items.map((it, idx) => it.kind !== kind ? "" : `
+      <div class="item">
+        <input class="desc" placeholder="Description" value="${esc(it.description)}" oninput="setItem(${idx},'description',this.value)">
+        <div class="nums">
+          <input inputmode="decimal" placeholder="Qty" value="${it.quantity}" oninput="setItem(${idx},'quantity',this.value)"> ×
+          <input inputmode="decimal" placeholder="${kind === "Labor" ? "Rate" : "Price"}" value="${it.price || ""}" oninput="setItem(${idx},'price',this.value)">
+          <span class="tot" id="it_${idx}">${money(num(it.quantity) * num(it.price))}</span>
+          <button class="danger" onclick="removeItem(${idx})">✕</button>
+        </div>
+      </div>`).join("");
+  }
+  updateTotals();
+}
+function setItem(idx, key, val) {
+  const it = current.items[idx];
+  it[key] = key === "description" ? val : val;
+  $("it_" + idx).textContent = money(num(it.quantity) * num(it.price));
+  updateTotals();
+}
+function addItem(kind) { readForm(); current.items.push({ kind, description: "", quantity: 1, price: "" }); renderItems(); }
+function removeItem(idx) { readForm(); current.items.splice(idx, 1); renderItems(); }
+function updateTotals() {
+  const c = calc(current);
+  $("t_labor").textContent = money(c.labor); $("t_parts").textContent = money(c.parts);
+  $("t_tax").textContent = money(c.tax); $("t_total").textContent = money(c.total);
+}
+function updateSaveBtn() { $("saveBtn").disabled = !$("f_client").value.trim(); }
+function cleaned() {
+  readForm();
+  return { ...current, items: current.items.map(i => ({ kind: i.kind, description: i.description, quantity: num(i.quantity), price: num(i.price) })) };
+}
+async function saveInvoice() {
+  const inv = cleaned(); if (!inv.client.trim()) return;
+  if (!inv.id) delete inv.id;
+  inv.updated = Date.now();
+  await putInvoice(inv); await load(); show("listView");
+}
+function closeEditor() { show("listView"); }
+async function deleteInvoice() {
+  if (!confirm(`Delete invoice #${current.number}?`)) return;
+  await delInvoice(current.id); await load(); show("listView");
+}
+
+/* ================= PDF (jsPDF) ================= */
+function buildPDF(inv) {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: "pt", format: "letter" });
+  const L = 48, R = 564, c = calc(inv);
+  let y = 56;
+  const need = h => { if (y + h > 744) { doc.addPage(); y = 56; } };
+  const text = (s, x, size = 10, bold = false, align = "left") => {
+    doc.setFont("helvetica", bold ? "bold" : "normal"); doc.setFontSize(size); doc.text(String(s), x, y, { align });
+  };
+  // header
+  doc.setFont("helvetica", "bold"); doc.setFontSize(26); doc.text("INVOICE", R, y + 4, { align: "right" });
+  const biz = (settings.business || "").split("\n").filter(Boolean);
+  biz.forEach((line, i) => { text(line, L, i ? 10 : 13, i === 0); y += i ? 13 : 16; });
+  y = Math.max(y, 80) + 8;
+  text("Invoice #", 400, 10, true); text(inv.number, R, 10, false, "right"); y += 14;
+  text("Date", 400, 10, true); text(fmtDate(inv.date), R, 10, false, "right"); y += 14;
+  text("Payment", 400, 10, true); text(inv.payment, R, 10, false, "right"); y += 26;
+  // bill to
+  text("BILL TO", L, 9, true); y += 15;
+  text(inv.client, L, 12, true); y += 15;
+  for (const line of doc.splitTextToSize(inv.address || "", 300)) { text(line, L, 10); y += 13; }
+  y += 14;
+  // tables
+  for (const kind of ["Labor", "Parts"]) {
+    const rows = inv.items.filter(i => i.kind === kind);
+    if (!rows.length) continue;
+    need(50);
+    text(kind.toUpperCase(), L, 9, true); text("QTY", 380, 9, true, "right");
+    text(kind === "Labor" ? "RATE" : "PRICE", 470, 9, true, "right"); text("AMOUNT", R, 9, true, "right");
+    y += 5; doc.setLineWidth(1.2); doc.line(L, y, R, y); y += 15;
+    for (const it of rows) {
+      const lines = doc.splitTextToSize(it.description || "", 270);
+      need(lines.length * 12 + 10);
+      lines.forEach((ln, i) => { text(ln, L, 10); if (i === 0) {
+        text(it.quantity.toLocaleString("en-US"), 380, 10, false, "right");
+        text(money(it.price), 470, 10, false, "right"); text(money(it.quantity * it.price), R, 10, false, "right"); }
+        y += 12; });
+      y += 2; doc.setLineWidth(0.4); doc.setDrawColor(190); doc.line(L, y, R, y); doc.setDrawColor(0); y += 13;
+    }
+    y += 10;
+  }
+  // totals
+  need(110);
+  const tl = (label, val, bold = false, size = 10) => { text(label, 400, size, bold); text(val, R, size, bold, "right"); y += size + 6; };
+  tl("Labor subtotal", money(c.labor)); tl("Parts subtotal", money(c.parts));
+  tl(`Tax (${num(inv.taxRate)}% on parts)`, money(c.tax));
+  doc.setLineWidth(1.2); doc.line(400, y - 8, R, y - 8); y += 6;
+  tl("TOTAL", money(c.total), true, 14);
+  // bank
+  if (inv.bank.trim()) {
+    y += 18; need(40);
+    text("BANK DETAILS", L, 9, true); y += 15;
+    for (const line of doc.splitTextToSize(inv.bank, 400)) { need(14); text(line, L, 10); y += 13; }
+  }
+  return doc;
+}
+async function sharePDF() {
+  const inv = cleaned();
+  const blob = buildPDF(inv).output("blob");
+  const name = `Invoice-${inv.number || "draft"}.pdf`;
+  const file = new File([blob], name, { type: "application/pdf" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  download(blob, name);
+}
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ================= Print (HTML layout) ================= */
+function printInvoice() {
+  const inv = cleaned(), c = calc(inv);
+  const table = kind => {
+    const rows = inv.items.filter(i => i.kind === kind); if (!rows.length) return "";
+    return `<table><tr><th>${kind.toUpperCase()}</th><th class="r">QTY</th><th class="r">${kind === "Labor" ? "RATE" : "PRICE"}</th><th class="r">AMOUNT</th></tr>
+      ${rows.map(i => `<tr><td>${esc(i.description)}</td><td class="r">${i.quantity}</td><td class="r">${money(i.price)}</td><td class="r">${money(i.quantity * i.price)}</td></tr>`).join("")}</table>`;
+  };
+  $("print").innerHTML = `
+    <div class="top"><div class="biz">${esc(settings.business || "")}</div><h1>INVOICE</h1></div>
+    <div class="meta"><b>Invoice #</b> ${esc(inv.number)}<br><b>Date</b> ${fmtDate(inv.date)}<br><b>Payment</b> ${esc(inv.payment)}</div>
+    <div class="billto"><small><b>BILL TO</b></small><br><b>${esc(inv.client)}</b><br>${esc(inv.address)}</div>
+    ${table("Labor")}${table("Parts")}
+    <div class="totals"><div><span>Labor subtotal</span><span>${money(c.labor)}</span></div>
+      <div><span>Parts subtotal</span><span>${money(c.parts)}</span></div>
+      <div><span>Tax (${num(inv.taxRate)}% on parts)</span><span>${money(c.tax)}</span></div>
+      <div class="g"><span>TOTAL</span><span>${money(c.total)}</span></div></div>
+    ${inv.bank.trim() ? `<div class="bank"><small><b>BANK DETAILS</b></small><br>${esc(inv.bank)}</div>` : ""}`;
+  const old = document.title; document.title = `Invoice-${inv.number}`;
+  window.print(); document.title = old;
+}
+
+/* ================= settings & backup ================= */
+async function openSettings() {
+  $("s_business").value = settings.business || ""; $("s_payment").value = settings.payment || "Check";
+  $("s_tax").value = settings.taxRate || ""; $("s_bank").value = settings.bank || "";
+  const last = await getSetting("lastBackup");
+  $("backupInfo").textContent = last ? "Last backup: " + new Date(last).toLocaleString() : "No backup saved yet.";
+  show("settingsView");
+}
+async function saveSettings() {
+  settings = { business: $("s_business").value, payment: $("s_payment").value, taxRate: num($("s_tax").value), bank: $("s_bank").value };
+  await setSetting("settings", settings); show("listView");
+}
+function closeSettings() { show("listView"); }
+async function exportBackup() {
+  const data = { app: "InvoiceJournal", version: 1, exported: new Date().toISOString(), settings, invoices };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const name = `invoices-backup-${today()}.json`;
+  const file = new File([blob], name, { type: "application/json" });
+  let done = false;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); done = true; } catch (e) { if (e.name === "AbortError") return; }
+  }
+  if (!done) download(blob, name);
+  await setSetting("lastBackup", Date.now()); openSettings();
+}
+async function importBackup(f) {
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.invoices)) throw new Error("Not an invoice backup file");
+    if (!confirm(`Restore ${data.invoices.length} invoices from this backup?\nInvoices on this device with the same number will be replaced.`)) return;
+    const byNumber = new Map(invoices.map(i => [i.number, i.id]));
+    for (const inv of data.invoices) {
+      const copy = { ...inv }; delete copy.id;
+      if (byNumber.has(inv.number)) copy.id = byNumber.get(inv.number);
+      await putInvoice(copy);
+    }
+    if (data.settings && !settings.business) { settings = data.settings; await setSetting("settings", settings); }
+    await load(); alert("Backup restored."); show("listView");
+  } catch (e) { alert("Could not read the backup: " + e.message); }
+  $("importFile").value = "";
+}
+function exportCSV() {
+  const q = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Number", "Date", "Client", "Address", "Payment", "Type", "Description", "Qty", "Price", "Line Total", "Tax %", "Invoice Total"].join(",")];
+  for (const inv of [...invoices].reverse()) {
+    const t = calc(inv).total;
+    const items = inv.items.length ? inv.items : [{ kind: "", description: "", quantity: "", price: "" }];
+    for (const it of items)
+      lines.push([q(inv.number), inv.date, q(inv.client), q(inv.address), q(inv.payment), it.kind, q(it.description),
+        it.quantity, it.price, it.kind ? (num(it.quantity) * num(it.price)).toFixed(2) : "", inv.taxRate, t.toFixed(2)].join(","));
+  }
+  download(new Blob(["﻿" + lines.join("\n")], { type: "text/csv" }), `invoices-${today()}.csv`);
+}
+async function checkBackupAge() {
+  const last = await getSetting("lastBackup");
+  const old = invoices.length && (!last || Date.now() - last > 14 * 864e5);
+  $("backupBanner").classList.toggle("hidden", !old);
+  if (old) $("backupBanner").innerHTML = `No backup for ${last ? "over 2 weeks" : "these invoices yet"}. <a href="#" onclick="openSettings();return false">Save a backup</a> to iCloud Drive.`;
+}
+
+/* ================= start ================= */
+(async () => {
+  db = await openDB();
+  settings = (await getSetting("settings")) || { payment: "Check" };
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  await load();
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+})();
+</script>
+</body>
+</html>
